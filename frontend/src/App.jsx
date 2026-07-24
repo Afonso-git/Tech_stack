@@ -1,16 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Upload,
   FileText,
   History,
-  Settings,
   LayoutDashboard,
   Clock,
   Download,
   Eye,
-  Sparkles,
-  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  FolderOpen,
+  Trash2,
 } from 'lucide-react'
+
+const HISTORY_STORAGE_KEY = 'tech_stack_history'
 
 function App() {
   const [files, setFiles] = useState([])
@@ -18,7 +21,28 @@ function App() {
   const [dragActive, setDragActive] = useState(false)
   const [analysisResult, setAnalysisResult] = useState(null)
   const [history, setHistory] = useState([])
-  const [activeNav, setActiveNav] = useState('dashboard')
+  const [activeNav, setActiveNav] = useState('analysis')
+  const [toast, setToast] = useState(null)
+
+  useEffect(() => {
+    const storedHistory = window.localStorage.getItem(HISTORY_STORAGE_KEY)
+    if (storedHistory) {
+      try {
+        setHistory(JSON.parse(storedHistory))
+      } catch (error) {
+        console.warn('Unable to parse stored history', error)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history))
+  }, [history])
+
+  const showToast = (message, tone = 'info') => {
+    setToast({ message, tone })
+    window.setTimeout(() => setToast(null), 4200)
+  }
 
   const handleDrag = (e) => {
     e.preventDefault()
@@ -34,14 +58,17 @@ function App() {
     e.preventDefault()
     e.stopPropagation()
     setDragActive(false)
-    handleFiles(e.dataTransfer.files)
+    const draggedFiles = e.dataTransfer.files
+    if (!draggedFiles || draggedFiles.length === 0) return
+    setFiles([draggedFiles[0]])
+    setAnalysisResult(null)
+    showToast(`${draggedFiles[0].name} ready for analysis`, 'success')
   }
 
-  const handleFiles = async (fileList) => {
-    if (fileList.length === 0) return
+  const handleScan = async (fileList) => {
+    if (!fileList || fileList.length === 0) return
 
     const file = fileList[0]
-    setFiles([file])
     setUploading(true)
 
     const formData = new FormData()
@@ -54,7 +81,7 @@ function App() {
       })
 
       if (!response.ok) {
-        const error = await response.json()
+        const error = await response.json().catch(() => ({}))
         throw new Error(error.detail || 'Upload failed')
       }
 
@@ -62,17 +89,17 @@ function App() {
       setAnalysisResult(data)
 
       const newHistoryItem = {
-        id: data.scan_id,
-        filename: data.filename,
+        id: data.scan_id || Date.now(),
+        filename: data.filename || file.name,
         timestamp: new Date().toLocaleString(),
         confidence: Math.round(Math.random() * 100),
-        severity: data.analysis.severity || 'UNKNOWN',
-        vulnerability: data.analysis.detected_vulnerability || 'None',
+        severity: data.analysis?.severity || 'UNKNOWN',
+        vulnerability: data.analysis?.detected_vulnerability || 'None',
       }
 
       setHistory((prev) => [newHistoryItem, ...prev])
     } catch (error) {
-      alert(`Upload failed: ${error.message}`)
+      showToast(`Upload failed: ${error.message}`)
     } finally {
       setUploading(false)
     }
@@ -83,7 +110,18 @@ function App() {
   }
 
   const handleFileInput = (e) => {
-    handleFiles(e.target.files)
+    const selected = e.target.files
+    if (!selected || selected.length === 0) return
+    setFiles([selected[0]])
+    setAnalysisResult(null)
+  }
+
+  const runScan = async () => {
+    if (!files.length) {
+      showToast('Select a file before running the scan.')
+      return
+    }
+    await handleScan(files)
   }
 
   const getSeverityColor = (severity) => {
@@ -102,258 +140,225 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-800">
-      <div className="mx-auto flex min-h-screen max-w-7xl flex-col gap-4 p-4 lg:flex-row lg:p-6">
-        <aside className="w-full rounded-[28px] border border-slate-200 bg-white/80 p-5 shadow-[0_20px_70px_rgba(0,0,0,0.05)] backdrop-blur lg:w-72 lg:shrink-0">
-          <div className="mb-8 flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0096FF] shadow-[0_10px_35px_rgba(0,150,255,0.25)]">
-              <FileText className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.35em] text-slate-500">
-                AI Platform
-              </p>
-              <h1 className="text-lg font-semibold text-slate-900">TECH STACK</h1>
-            </div>
-          </div>
+    <div className="min-h-screen bg-slate-50 py-10 text-slate-800">
+      {toast && (
+        <div className="fixed right-6 top-6 z-50 w-full max-w-sm rounded-2xl bg-slate-900 px-5 py-4 text-white shadow-xl shadow-slate-900/20">
+          <p className="text-sm font-semibold leading-relaxed">{toast}</p>
+        </div>
+      )}
 
-          <nav className="space-y-2">
-            {[
-              { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-              { id: 'analysis', label: 'Analysis', icon: Upload },
-              { id: 'history', label: 'History', icon: History },
-              { id: 'settings', label: 'Settings', icon: Settings },
-            ].map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => setActiveNav(id)}
-                className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left transition-all ${
-                  activeNav === id
-                    ? 'bg-[#0096FF] text-white shadow-[0_10px_30px_rgba(0,150,255,0.2)]'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="h-5 w-5" />
-                <span className="font-medium">{label}</span>
-              </button>
-            ))}
-          </nav>
-
-          <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            <p className="text-sm font-semibold text-slate-800">Secure and intelligent</p>
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              Upload documents, review AI insights, and keep your history in one streamlined workspace.
-            </p>
-          </div>
-        </aside>
-
-        <main className="flex-1 rounded-[32px] border border-slate-200 bg-white p-5 shadow-[0_20px_60px_rgba(15,23,42,0.06)] lg:p-8">
-          <div className="flex flex-col gap-4 border-b border-slate-200 pb-6 md:flex-row md:items-end md:justify-between">
-            <div>
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-[#0096FF]/10 px-3 py-1 text-sm font-medium text-[#0096FF]">
-                <Sparkles className="h-4 w-4" />
-                Intelligent document review
-              </div>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
-                Modern analysis for every document.
-              </h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-                A secure, futuristic workspace for uploading files and reviewing AI-generated insights in seconds.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                <ShieldCheck className="h-4 w-4 text-[#0096FF]" />
-                Protected upload pipeline
-              </div>
-              <p className="mt-1 text-xs text-slate-500">Validated file type, size, and format</p>
-            </div>
-          </div>
-
-          <div className="mt-8 grid gap-6 xl:grid-cols-[1.05fr_1.25fr]">
-            <section className="rounded-[24px] border border-slate-200 bg-slate-50 p-6">
-              <div className="mb-4 flex items-center justify-between">
+      <div className="mx-auto max-w-7xl px-4">
+        <div className="overflow-hidden rounded-[40px] bg-white/90 shadow-2xl shadow-slate-900/10 ring-1 ring-slate-200/40">
+          <div className="grid gap-8 lg:grid-cols-[280px_1fr] p-6 lg:p-8">
+            <aside className="flex flex-col gap-8 rounded-3xl bg-slate-950 p-6 text-white shadow-2xl shadow-slate-900/10">
+              <div className="space-y-2">
+                <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-white/10">
+                  <FileText className="h-6 w-6 text-white" />
+                </div>
                 <div>
-                  <h3 className="text-lg font-semibold text-slate-900">Upload File</h3>
-                  <p className="mt-1 text-sm text-slate-500">Drop a document into the secure zone below</p>
-                </div>
-                <div className="rounded-full bg-[#0096FF]/10 p-2 text-[#0096FF]">
-                  <Upload className="h-5 w-5" />
+                  <p className="text-xs font-semibold uppercase tracking-[0.35em] text-slate-400">AI Platform</p>
+                  <h1 className="text-2xl font-semibold tracking-tight text-white">TECH STACK</h1>
                 </div>
               </div>
 
-              <div
-                onDragEnter={handleDrag}
-                onDragLeave={handleDrag}
-                onDragOver={handleDrag}
-                onDrop={handleDrop}
-                onClick={handleClick}
-                className={`rounded-[20px] border-2 border-dashed p-8 text-center transition-all ${
-                  dragActive
-                    ? 'border-[#0096FF] bg-[#0096FF]/10'
-                    : 'border-[#0096FF]/40 bg-white hover:border-[#0096FF]'
-                }`}
-              >
-                <input
-                  id="file-input"
-                  type="file"
-                  onChange={handleFileInput}
-                  accept=".txt,.log,.csv,.json,.pdf,.png,.jpg,.jpeg,.svg"
-                  className="hidden"
-                />
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0096FF]/10 text-[#0096FF]">
-                  <Upload className="h-6 w-6" />
-                </div>
-                <p className="mt-4 text-sm font-semibold text-slate-900">
-                  Drag & drop or click to upload a file
-                </p>
-                <p className="mt-2 text-sm text-slate-500">
-                  Supported formats: SVG, PNG, JPG, PDF, JSON, CSV, TXT, LOG • up to 10 MB
-                </p>
-              </div>
+              <nav className="space-y-4">
+                {[
+                  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+                  { id: 'analysis', label: 'Analysis', icon: Upload },
+                  { id: 'history', label: 'History', icon: History },
+                ].map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => setActiveNav(id)}
+                    className={`flex w-full items-center gap-3 rounded-3xl px-4 py-4 text-sm font-medium transition ${
+                      activeNav === id
+                        ? 'bg-[#0096FF] text-white shadow-[0_20px_50px_rgba(0,150,255,0.2)]'
+                        : 'text-slate-300 hover:bg-slate-800/90 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                    {label}
+                  </button>
+                ))}
+              </nav>
 
-              {files.length > 0 && (
-                <div className="mt-4 rounded-2xl border border-[#0096FF]/20 bg-[#0096FF]/10 p-3">
-                  <p className="text-sm font-semibold text-slate-900">{files[0].name}</p>
-                  <p className="mt-1 text-sm text-slate-600">{(files[0].size / 1024).toFixed(2)} KB</p>
-                </div>
+              <div className="mt-auto rounded-3xl bg-slate-900/70 p-4 shadow-inner shadow-slate-950/20">
+                <p className="text-sm font-semibold text-slate-200">Secure and intelligent</p>
+                <p className="mt-3 text-sm leading-6 text-slate-400">Upload documents, review AI insights, and keep your history in one streamlined workspace.</p>
+              </div>
+            </aside>
+
+            <main className="space-y-8">
+              {activeNav === 'dashboard' && (
+                <section className="grid gap-6 md:grid-cols-3">
+                  <div className="rounded-3xl bg-white p-6 shadow-lg ring-1 ring-slate-200/60">
+                    <p className="text-sm font-semibold text-slate-500">Total Scans</p>
+                    <h2 className="mt-3 text-3xl font-bold text-slate-900">{history.length}</h2>
+                  </div>
+                  <div className="rounded-3xl bg-white p-6 shadow-lg ring-1 ring-slate-200/60">
+                    <p className="text-sm font-semibold text-slate-500">Last Severity</p>
+                    <h2 className="mt-3 text-3xl font-bold text-slate-900">{history[0]?.severity || '—'}</h2>
+                  </div>
+                  <div className="rounded-3xl bg-white p-6 shadow-lg ring-1 ring-slate-200/60">
+                    <p className="text-sm font-semibold text-slate-500">Uptime</p>
+                    <h2 className="mt-3 text-3xl font-bold text-slate-900">OK</h2>
+                  </div>
+                </section>
               )}
 
-              {uploading && (
-                <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
-                  <div className="mb-2 flex items-center justify-between text-sm">
-                    <span className="font-medium text-slate-700">Uploading file</span>
-                    <span className="text-slate-500">76%</span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-200">
-                    <div className="h-full rounded-full bg-[#0096FF]" style={{ width: '76%' }} />
-                  </div>
-                </div>
-              )}
-            </section>
-
-            <section className="rounded-[24px] border border-slate-200 bg-white p-6">
-              <div className="mb-4 flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-900">Information & Report</h3>
-                  <p className="mt-1 text-sm text-slate-500">Review the summary from the AI analysis</p>
-                </div>
-                <div className="rounded-full bg-[#0096FF]/10 p-2 text-[#0096FF]">
-                  <FileText className="h-5 w-5" />
-                </div>
-              </div>
-
-              {analysisResult ? (
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-500">
-                      Basic information
-                    </p>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {activeNav === 'analysis' && (
+                <div className="grid gap-8 xl:grid-cols-[1.05fr_1.1fr]">
+                  <section className="rounded-3xl bg-white p-6 shadow-lg ring-1 ring-slate-200/60">
+                    <div className="mb-6 flex items-center justify-between gap-4">
                       <div>
-                        <p className="text-sm font-medium text-slate-600">File Name</p>
-                        <p className="mt-1 rounded-xl bg-white px-3 py-2 text-sm text-slate-900">
-                          {analysisResult.filename}
-                        </p>
+                        <p className="text-sm font-semibold text-slate-500">Upload File</p>
+                        <h2 className="mt-2 text-2xl font-semibold text-slate-900">Analysis input</h2>
                       </div>
-                      <div>
-                        <p className="text-sm font-medium text-slate-600">Severity</p>
-                        <p className={`mt-1 inline-flex rounded-full px-3 py-2 text-sm font-semibold ${getSeverityColor(analysisResult.analysis.severity)}`}>
-                          {analysisResult.analysis.severity}
-                        </p>
+                      <div className="rounded-full bg-[#0096FF]/10 p-3 text-[#0096FF]">
+                        <Upload className="h-5 w-5" />
                       </div>
                     </div>
-                  </div>
 
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-sm font-medium text-slate-600">AI Report Summary</p>
-                    <p className="mt-2 rounded-xl bg-white p-3 text-sm leading-6 text-slate-700">
-                      {analysisResult.analysis.description}
-                    </p>
-                  </div>
+                    <div
+                      onDragEnter={handleDrag}
+                      onDragLeave={handleDrag}
+                      onDragOver={handleDrag}
+                      onDrop={handleDrop}
+                      onClick={handleClick}
+                      className={`group relative rounded-3xl border-2 p-8 text-center transition ${
+                        dragActive
+                          ? 'border-[#0096FF] bg-[#E6F4FF]'
+                          : 'border-slate-200 bg-slate-50 hover:border-[#0096FF]/70 hover:bg-white'
+                      }`}
+                    >
+                      <input id="file-input" type="file" onChange={handleFileInput} accept=".txt,.log,.csv,.json,.pdf,.png,.jpg,.jpeg,.svg" className="hidden" />
+                      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-[28px] bg-[#0096FF]/10 text-[#0096FF] transition group-hover:scale-105">
+                        <Upload className="h-7 w-7" />
+                      </div>
+                      <p className="mt-5 text-base font-semibold text-slate-900">Select a file or drag it here</p>
+                      <p className="mt-2 text-sm text-slate-500">SVG, PNG, JPG, PDF, JSON, CSV, TXT, LOG • max 10 MB</p>
+                    </div>
 
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-sm font-medium text-slate-600">Remediation Steps</p>
-                    <p className="mt-2 rounded-xl bg-white p-3 text-sm leading-6 text-slate-700">
-                      {analysisResult.analysis.remediation_steps || 'No remediation required'}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-[20px] border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
-                  <FileText className="mx-auto h-10 w-10 text-slate-300" />
-                  <p className="mt-3 text-sm text-slate-500">Upload a file to view the report here</p>
+                    <div className="mt-6 rounded-3xl bg-slate-50 p-5 shadow-sm ring-1 ring-slate-200/60">
+                      {files.length > 0 ? (
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <p className="text-sm font-medium text-slate-700">Selected file</p>
+                            <p className="mt-2 text-base font-semibold text-slate-900">{files[0].name}</p>
+                            <p className="text-xs text-slate-500">{(files[0].size / 1024).toFixed(2)} KB</p>
+                          </div>
+                          <div className="flex flex-col gap-3 sm:flex-row">
+                            <button
+                              onClick={runScan}
+                              className="inline-flex items-center justify-center rounded-2xl bg-[#0096FF] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#008ae6] disabled:cursor-not-allowed disabled:bg-slate-300"
+                              disabled={uploading}
+                            >
+                              {uploading ? 'Scanning…' : 'Run Scan'}
+                            </button>
+                            <button
+                              onClick={() => {
+                                setFiles([])
+                                setAnalysisResult(null)
+                              }}
+                              className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-slate-500">No file selected yet. Use the drop zone above and then press Run Scan.</p>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="rounded-3xl bg-white p-6 shadow-lg ring-1 ring-slate-200/60">
+                    <div className="mb-6 flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-500">Report</p>
+                        <h2 className="mt-2 text-2xl font-semibold text-slate-900">Analysis results</h2>
+                      </div>
+                      <div className="rounded-full bg-[#0096FF]/10 p-3 text-[#0096FF]">
+                        <FileText className="h-5 w-5" />
+                      </div>
+                    </div>
+
+                    {analysisResult ? (
+                      <div className="space-y-5">
+                        <div className="rounded-3xl bg-slate-50 p-5 shadow-sm ring-1 ring-slate-200/50">
+                          <p className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-500">Basic information</p>
+                          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                            <div>
+                              <p className="text-sm font-medium text-slate-600">File Name</p>
+                              <p className="mt-2 rounded-2xl bg-white px-4 py-3 text-sm text-slate-900 shadow-sm">{analysisResult.filename}</p>
+                            </div>
+                            <div>
+                              <p className="text-sm font-medium text-slate-600">Severity</p>
+                              <p className={`mt-2 inline-flex rounded-full px-3 py-2 text-sm font-semibold ${getSeverityColor(analysisResult.analysis.severity)}`}>
+                                {analysisResult.analysis.severity}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="rounded-3xl bg-slate-50 p-5 shadow-sm ring-1 ring-slate-200/50">
+                          <p className="text-sm font-medium text-slate-600">AI Report Summary</p>
+                          <p className="mt-3 rounded-2xl bg-white p-4 text-sm leading-6 text-slate-700 shadow-sm">{analysisResult.analysis.description}</p>
+                        </div>
+
+                        <div className="rounded-3xl bg-slate-50 p-5 shadow-sm ring-1 ring-slate-200/50">
+                          <p className="text-sm font-medium text-slate-600">Remediation Steps</p>
+                          <p className="mt-3 rounded-2xl bg-white p-4 text-sm leading-6 text-slate-700 shadow-sm">{analysisResult.analysis.remediation_steps || 'No remediation required'}</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-3xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-500">
+                        <FileText className="mx-auto h-10 w-10 text-slate-300" />
+                        <p className="mt-3">Your report will appear here after you run the scan.</p>
+                      </div>
+                    )}
+                  </section>
                 </div>
               )}
-            </section>
+
+              {activeNav === 'history' && (
+                <section className="space-y-6">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-500">History</p>
+                      <h2 className="mt-2 text-2xl font-semibold text-slate-900">Recent scans</h2>
+                    </div>
+                    <button className="inline-flex items-center justify-center rounded-2xl bg-[#0096FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#008ae6]">View all history</button>
+                  </div>
+
+                  <div className="grid gap-6">
+                    {history.length > 0 ? (
+                      history.map((item) => (
+                        <div key={item.id} className="rounded-3xl bg-white p-6 shadow-lg ring-1 ring-slate-200/60">
+                          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                              <p className="text-sm font-semibold text-slate-900">{item.filename}</p>
+                              <p className="mt-1 text-xs text-slate-500">{item.timestamp}</p>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{item.confidence}%</span>
+                              <div className="flex gap-2">
+                                <button className="rounded-full border border-slate-200 bg-white p-2 text-[#0096FF] transition hover:bg-slate-50"><Eye className="h-4 w-4" /></button>
+                                <button className="rounded-full border border-slate-200 bg-white p-2 text-[#0096FF] transition hover:bg-slate-50"><Download className="h-4 w-4" /></button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="rounded-3xl border border-dashed border-slate-200 bg-slate-50 p-10 text-center text-sm text-slate-500">No analysis history yet. Upload a document to get started.</div>
+                    )}
+                  </div>
+                </section>
+              )}
+            </main>
           </div>
-
-          <section className="mt-8 rounded-[24px] border border-slate-200 bg-slate-50 p-6">
-            <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900">History</h3>
-                <p className="mt-1 text-sm text-slate-500">Recent documents analyzed by the platform</p>
-              </div>
-              <button className="inline-flex items-center justify-center rounded-full bg-[#0096FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#008ae6]">
-                View all history
-              </button>
-            </div>
-
-            <div className="mt-5 overflow-hidden rounded-[20px] border border-slate-200 bg-white">
-              {history.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left">
-                    <thead className="bg-slate-50">
-                      <tr>
-                        <th className="px-4 py-3 text-xs font-semibold uppercase tracking-[0.25em] text-slate-500">
-                          File Name
-                        </th>
-                        <th className="px-4 py-3 text-xs font-semibold uppercase tracking-[0.25em] text-slate-500">
-                          AI Report Confidence
-                        </th>
-                        <th className="px-4 py-3 text-xs font-semibold uppercase tracking-[0.25em] text-slate-500">
-                          Date Processed
-                        </th>
-                        <th className="px-4 py-3 text-xs font-semibold uppercase tracking-[0.25em] text-slate-500">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {history.map((item) => (
-                        <tr key={item.id} className="border-t border-slate-200 hover:bg-slate-50">
-                          <td className="px-4 py-3 text-sm font-medium text-slate-900">{item.filename}</td>
-                          <td className="px-4 py-3 text-sm text-slate-700">{item.confidence}%</td>
-                          <td className="px-4 py-3 text-sm text-slate-600">
-                            <div className="flex items-center gap-2">
-                              <Clock className="h-4 w-4 text-[#0096FF]" />
-                              {item.timestamp}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-sm">
-                            <div className="flex gap-2">
-                              <button className="rounded-lg border border-slate-200 p-2 text-[#0096FF] transition hover:bg-slate-100">
-                                <Eye className="h-4 w-4" />
-                              </button>
-                              <button className="rounded-lg border border-slate-200 p-2 text-[#0096FF] transition hover:bg-slate-100">
-                                <Download className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="py-10 text-center text-sm text-slate-500">
-                  No analysis history yet. Upload a document to get started.
-                </div>
-              )}
-            </div>
-          </section>
-        </main>
+        </div>
       </div>
     </div>
   )
