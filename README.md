@@ -1,4 +1,4 @@
-# TECH_STACK
+# TECH_STACK(In progress)
 
 A modern FastAPI and React application for uploading documents, analyzing them with an AI workflow, and reviewing the results from a polished dashboard.
 
