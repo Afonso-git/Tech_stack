@@ -1,3 +1,5 @@
+import secrets
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +15,12 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3"
     ollama_timeout_seconds: float = 120.0
 
+    # Authentication (JWT). When SECRET_KEY is not set, a random key is generated at startup:
+    # safe, but every restart logs everyone out. Set it (32+ random characters) to keep sessions.
+    secret_key: str = ""
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 60
+
     # Comma-separated list of origins allowed to call the API
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
@@ -24,3 +32,6 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+SECRET_KEY_GENERATED = not settings.secret_key
+if SECRET_KEY_GENERATED:
+    settings.secret_key = secrets.token_urlsafe(32)

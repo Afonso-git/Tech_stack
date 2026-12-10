@@ -20,3 +20,17 @@ def client():
     with TestClient(app) as test_client:  # runs the lifespan, which creates the tables
         yield test_client
     Base.metadata.drop_all(bind=engine)
+
+
+def register_and_login(client, username="alice", password="correct-horse-1"):
+    response = client.post(
+        "/auth/register", json={"username": username, "email": f"{username}@example.com", "password": password}
+    )
+    assert response.status_code == 201, response.text
+    token = client.post("/auth/login", data={"username": username, "password": password}).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def auth_headers(client):
+    return register_and_login(client)
