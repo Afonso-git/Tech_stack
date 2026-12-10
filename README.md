@@ -1,53 +1,123 @@
-# TECH_STACK(In progress)
+# AI Log Analyzer
 
-A modern FastAPI and React application for uploading documents, analyzing them with an AI workflow, and reviewing the results from a polished dashboard.
+[![CI](https://github.com/Afonso-git/Tech_stack/actions/workflows/ci.yml/badge.svg)](https://github.com/Afonso-git/Tech_stack/actions/workflows/ci.yml)
 
-## Project structure
+A full-stack web app that scans server logs for attacks (SQL injection, XSS, brute force, path traversal…) with a **local LLM**. Logs never leave your machine: the analysis runs on [Ollama](https://ollama.com) with `llama3`.
 
-- [backend](backend): FastAPI backend service
-  - [backend/main.py](backend/main.py): API entrypoint and file upload endpoint
-  - [backend/app](backend/app): database, models, services, and security helpers
-  - [backend/requirements.txt](backend/requirements.txt): Python dependencies
-- [frontend](frontend): Vite + React frontend
-  - [frontend/src](frontend/src): dashboard UI, upload experience, and report history
-  - [frontend/package.json](frontend/package.json): frontend dependencies and scripts
-  - [frontend/tailwind.config.js](frontend/tailwind.config.js): Tailwind configuration
-  - [frontend/postcss.config.js](frontend/postcss.config.js): Tailwind PostCSS setup
+Upload a log, get a structured report (vulnerability, severity, explanation, remediation steps) and keep every report in a searchable history.
+
+![Analysis screen](docs/screenshot-analysis.png)
+
+![History screen](docs/screenshot-history.png)
+
+## Tech stack
+
+| Layer | Technologies |
+| --- | --- |
+| Backend | Python 3.10+, FastAPI, SQLAlchemy 2.0, SQLite, Pydantic v2 / pydantic-settings |
+| AI | Ollama (`llama3`), JSON-mode prompting with validation of the model output |
+| Frontend | React 19, Vite, Tailwind CSS v4, lucide-react |
+| Quality | pytest (35 tests), Ruff, oxlint, GitHub Actions CI |
+| Deployment | Docker, Docker Compose |
 
 ## Features
 
-- Secure document upload with validation for file type, file size, and filename safety
-- AI-driven report generation and summary display
-- Clean, modern dashboard with a light grey interface and blue accent styling
-- Persistent scan history for reviewed files
+- **Secure uploads**: extension allow-list, MIME check, magic-byte detection of binaries renamed to `.log`, strict UTF-8 check, 10 MB limit, sanitized display names and UUID storage names.
+- **Robust AI integration**: the model's answer is parsed and validated against a schema (severity normalized, lists flattened); if Ollama is down or answers garbage the API returns a clear `503` instead of saving a broken report. Long logs are truncated to fit the model's context window.
+- **Non-blocking API**: the blocking Ollama call runs in a worker thread, so the server keeps answering other requests during a scan.
+- **Persistent history**: view, download (JSON) and delete past reports.
+- **Configurable** with environment variables (database, Ollama host and model, CORS origins).
 
-## Backend setup
+## Quick start with Docker
 
 ```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload
+docker compose up --build
 ```
 
-## Frontend setup
+- Frontend: http://localhost:5173
+- API docs (Swagger): http://localhost:8000/docs
+
+The first start downloads the `llama3` model (~4.7 GB) into a Docker volume.
+
+## Running locally
+
+Requirements: Python 3.10+, Node 20+, and [Ollama](https://ollama.com/download) with the model pulled (`ollama pull llama3`).
 
 ```bash
+# Backend
+cd backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                                  # optional
+uvicorn main:app --reload
+
+# Frontend (in another terminal)
 cd frontend
 npm install
 npm run dev
 ```
 
-The frontend will be available at http://localhost:5173 and the backend at http://localhost:8000.
+## API
 
-## API endpoints
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/` | Health check and configured model |
+| `POST` | `/scan` | Upload a log file (`multipart/form-data`, field `file`) and get the AI report |
+| `GET` | `/scans?limit=50` | Scan history, newest first |
+| `GET` | `/scans/{id}` | One report, including the original log |
+| `DELETE` | `/scans/{id}` | Delete a report |
 
-- GET /: health check
-- POST /scan: upload a file and receive an AI-backed analysis response
-- GET /scans: return saved scan history
+Example:
 
-## Testing
+```bash
+curl -F "file=@/var/log/auth.log" http://localhost:8000/scan
+```
+
+```json
+{
+  "scan_id": 1,
+  "filename": "auth.log",
+  "analysis": {
+    "detected_vulnerability": "Brute Force",
+    "severity": "HIGH",
+    "description": "48 failed SSH logins for root from 198.51.100.23 in 2 minutes.",
+    "remediation_steps": "1. Disable root SSH login.\n2. Enable fail2ban.\n3. Use key-based authentication."
+  }
+}
+```
+
+## Tests and linting
 
 ```bash
 cd backend
-python -m unittest discover -s tests -v
+pytest -v
+ruff check . && ruff format --check .
+
+cd ../frontend
+npm run lint
 ```
+
+The tests mock the AI model, so they run without Ollama.
+
+## Project structure
+
+```
+backend/
+  main.py                 API routes
+  app/config.py           settings from environment variables
+  app/database.py         engine, sessions, table creation
+  app/models/             SQLAlchemy models (User, ScanHistory)
+  app/schemas.py          Pydantic response models
+  app/security.py         upload validation
+  app/services/ai_service.py  prompt, Ollama call and output validation
+  tests/                  pytest suite
+frontend/
+  src/App.jsx             dashboard, upload, report and history views
+docker-compose.yml        Ollama + backend + frontend
+```
+
+## Roadmap
+
+- User accounts with JWT authentication, each user seeing only their own scans
+- Pre-filtering of logs with rules (regex) before sending them to the model
+- PostgreSQL support and Alembic migrations
