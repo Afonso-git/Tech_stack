@@ -1,0 +1,46 @@
+# Runs the whole stack: local LLM (Ollama), FastAPI backend and React frontend.
+# First start: docker compose up --build   (the llama3 model, ~4.7 GB, is downloaded once)
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "11434:11434"
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-llama3}"]
+    restart: "no"
+
+  backend:
+    build: ./backend
+    depends_on:
+      - ollama
+    environment:
+      DATABASE_URL: sqlite:////data/app.db
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
+      CORS_ORIGINS: http://localhost:5173
+    volumes:
+      - backend-data:/data
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  ollama:
+  backend-data:
