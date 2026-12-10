@@ -7,20 +7,12 @@ import {
   Download,
   Eye,
   Trash2,
+  LogOut,
 } from 'lucide-react'
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+import { apiRequest } from './api'
 
-async function apiRequest(path, options) {
-  const response = await fetch(`${API_URL}${path}`, options)
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    throw new Error(error.detail || `Request failed (${response.status})`)
-  }
-  return response.status === 204 ? null : response.json()
-}
-
-function App() {
+function App({ user, onLogout }) {
   const [files, setFiles] = useState([])
   const [uploading, setUploading] = useState(false)
   const [dragActive, setDragActive] = useState(false)
@@ -214,7 +206,22 @@ function App() {
                 ))}
               </nav>
 
-              <div className="mt-auto rounded-3xl bg-slate-900/70 p-4 shadow-inner shadow-slate-950/20">
+              <div className="mt-auto flex items-center justify-between gap-3 rounded-3xl bg-slate-900/70 p-4">
+                <div className="min-w-0">
+                  <p className="text-xs text-slate-400">Signed in as</p>
+                  <p className="truncate text-sm font-semibold text-white">{user.username}</p>
+                </div>
+                <button
+                  onClick={onLogout}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="rounded-full p-2 text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="rounded-3xl bg-slate-900/70 p-4 shadow-inner shadow-slate-950/20">
                 <p className="text-sm font-semibold text-slate-200">Secure and intelligent</p>
                 <p className="mt-3 text-sm leading-6 text-slate-400">Upload server logs, let a local AI model flag attacks, and keep every report in one place.</p>
               </div>
