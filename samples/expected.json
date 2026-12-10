@@ -1,0 +1,8 @@
+{
+  "sqli_access.log": {"attack": "sql injection", "keywords": ["sql"], "min_severity": "HIGH"},
+  "xss_access.log": {"attack": "cross-site scripting", "keywords": ["xss", "cross-site", "cross site", "script"], "min_severity": "MEDIUM"},
+  "bruteforce_auth.log": {"attack": "brute force", "keywords": ["brute", "credential", "password guessing"], "min_severity": "HIGH"},
+  "path_traversal_access.log": {"attack": "path traversal", "keywords": ["traversal", "directory", "lfi", "file inclusion"], "min_severity": "HIGH"},
+  "clean_access.log": {"attack": null, "keywords": [], "min_severity": null},
+  "clean_auth.log": {"attack": null, "keywords": [], "min_severity": null}
+}
