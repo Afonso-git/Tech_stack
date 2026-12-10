@@ -1,69 +1,105 @@
+"""Security analysis of server logs with a local LLM served by Ollama."""
+
 import json
+import logging
+from typing import Any
+
+from app.config import settings
+from app.schemas import Analysis
 
 try:
     import ollama
-except ModuleNotFoundError:  # pragma: no cover - exercised when dependency is absent
+except ModuleNotFoundError:  # pragma: no cover - exercised when the dependency is absent
     ollama = None
 
+logger = logging.getLogger(__name__)
 
-def analyze_log_with_ai(log_content: str) -> str:
-    """Send the supplied log to local Ollama and return a strict JSON security verdict."""
-    prompt = f"""
-You are a Senior Security Analyst. Analyze the following server log for security vulnerabilities such as SQL Injection, Cross-Site Scripting (XSS), Brute Force, or Path Traversal.
+# llama3 has an 8k token context window: only send the part of the log that fits.
+MAX_LOG_CHARS = 12_000
+
+VALID_SEVERITIES = {"NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
+
+PROMPT_TEMPLATE = """
+You are a Senior Security Analyst. Analyze the following server log for security vulnerabilities
+such as SQL Injection, Cross-Site Scripting (XSS), Brute Force, or Path Traversal.
 
 Return ONLY a JSON object with this exact structure and no extra text:
 {{
   "detected_vulnerability": "None" or the specific attack name,
-  "severity": "LOW" or "MEDIUM" or "HIGH" or "CRITICAL",
+  "severity": "NONE" or "LOW" or "MEDIUM" or "HIGH" or "CRITICAL",
   "description": "A concise explanation of what was found or why it is safe",
   "remediation_steps": "A short step-by-step remediation plan"
 }}
 
-Log to analyze:
+Log to analyze{truncation_note}:
 {log_content}
 """
 
-    if ollama is None:
-        fallback_error = {
-            "detected_vulnerability": "Connection Error",
-            "severity": "HIGH",
-            "description": "The Ollama Python package is not installed in this environment.",
-            "remediation_steps": "Install the ollama package or run the app in an environment with Ollama available.",
-        }
-        return json.dumps(fallback_error)
+
+class AIServiceError(Exception):
+    """Raised when the AI model cannot be reached or returns an unusable answer."""
+
+
+def build_prompt(log_content: str) -> str:
+    truncation_note = ""
+    if len(log_content) > MAX_LOG_CHARS:
+        log_content = log_content[:MAX_LOG_CHARS]
+        truncation_note = f" (truncated to the first {MAX_LOG_CHARS} characters)"
+    return PROMPT_TEMPLATE.format(log_content=log_content, truncation_note=truncation_note)
+
+
+def _as_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return "\n".join(str(item) for item in value)
+    return str(value).strip()
+
+
+def parse_model_output(raw: str) -> Analysis:
+    """Turn the model's raw answer into a validated Analysis, tolerating small deviations."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise AIServiceError("The AI model returned a response that is not valid JSON.") from exc
+
+    if not isinstance(data, dict):
+        raise AIServiceError("The AI model returned JSON that is not an object.")
+
+    severity = _as_text(data.get("severity")).upper()
+    if severity not in VALID_SEVERITIES:
+        severity = "UNKNOWN"
+
+    return Analysis(
+        detected_vulnerability=_as_text(data.get("detected_vulnerability")) or "None",
+        severity=severity,
+        description=_as_text(data.get("description")),
+        remediation_steps=_as_text(data.get("remediation_steps")),
+    )
+
+
+def analyze_log_with_ai(log_content: str, client: Any | None = None) -> Analysis:
+    """Send the log to the local Ollama model and return its security verdict."""
+    if client is None:
+        if ollama is None:
+            raise AIServiceError("The 'ollama' Python package is not installed.")
+        client = ollama.Client(host=settings.ollama_host, timeout=settings.ollama_timeout_seconds)
 
     try:
-        response = ollama.generate(model="llama3", prompt=prompt, format="json")
-
-        if hasattr(response, "response"):
-            result_text = response.response.strip()
-        elif isinstance(response, dict):
-            result_text = str(response.get("response", "")).strip()
-        else:
-            result_text = str(response).strip()
-
-        if not result_text:
-            raise ValueError("Ollama returned an empty response")
-
-        try:
-            parsed = json.loads(result_text)
-            if isinstance(parsed, dict):
-                return json.dumps(parsed)
-        except json.JSONDecodeError:
-            pass
-
-        fallback_error = {
-            "detected_vulnerability": "Parsing Error",
-            "severity": "HIGH",
-            "description": "The AI model returned a response that could not be parsed as JSON.",
-            "remediation_steps": "Retry the scan or review the local Ollama model output.",
-        }
-        return json.dumps(fallback_error)
+        response = client.generate(model=settings.ollama_model, prompt=build_prompt(log_content), format="json")
     except Exception as exc:
-        fallback_error = {
-            "detected_vulnerability": "Connection Error",
-            "severity": "HIGH",
-            "description": f"Could not communicate with local Ollama. Error: {exc}",
-            "remediation_steps": "Make sure the Ollama service is running and the llama3 model is available.",
-        }
-        return json.dumps(fallback_error)
+        logger.exception("Could not reach Ollama at %s", settings.ollama_host)
+        raise AIServiceError(
+            f"Could not reach the AI model at {settings.ollama_host}. "
+            f"Make sure Ollama is running and the '{settings.ollama_model}' model is pulled."
+        ) from exc
+
+    if isinstance(response, dict):
+        raw = str(response.get("response", ""))
+    else:
+        raw = str(getattr(response, "response", "") or "")
+
+    if not raw.strip():
+        raise AIServiceError("The AI model returned an empty response.")
+
+    return parse_model_output(raw)

@@ -3,28 +3,35 @@
 import re
 import uuid
 from pathlib import Path
-from typing import Optional
 
-# Allowed file types for upload
+# Only text-based log formats are accepted: the content is sent to the AI model as text.
+ALLOWED_EXTENSIONS = {".txt", ".log", ".csv", ".json"}
+
+# MIME types browsers commonly send for those files. Browsers often send a generic
+# type (or none) for .log files, so the extension and the content are what really count.
 ALLOWED_MIME_TYPES = {
-    "text/plain": [".txt", ".log"],
-    "text/csv": [".csv"],
-    "application/json": [".json"],
-    "application/pdf": [".pdf"],
-    "image/png": [".png"],
-    "image/jpeg": [".jpg", ".jpeg"],
-    "image/svg+xml": [".svg"],
+    "text/plain",
+    "text/x-log",
+    "text/csv",
+    "application/csv",
+    "application/vnd.ms-excel",  # how Windows browsers often label .csv files
+    "application/json",
+    "application/octet-stream",
 }
 
 # Maximum file size: 10 MB
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 
-# MIME type signatures (magic bytes) for extra validation
-MIME_SIGNATURES = {
-    b"\x25\x50\x44\x46": "application/pdf",  # PDF
-    b"\x89\x50\x4E\x47": "image/png",  # PNG
-    b"\xFF\xD8\xFF": "image/jpeg",  # JPEG
-    b"\x3C\x3F\x78\x6D\x6C": "application/json",  # XML/JSON-like
+# Signatures (magic bytes) of common binary formats that must never be accepted,
+# even when renamed to a text extension.
+BINARY_SIGNATURES = {
+    b"%PDF": "PDF document",
+    b"\x89PNG": "PNG image",
+    b"\xff\xd8\xff": "JPEG image",
+    b"GIF8": "GIF image",
+    b"PK\x03\x04": "ZIP archive",
+    b"\x1f\x8b": "GZIP archive",
+    b"\x7fELF": "Linux executable",
 }
 
 
@@ -34,7 +41,7 @@ class FileValidationError(Exception):
     pass
 
 
-def validate_file_type(filename: str, content: bytes, mime_type: Optional[str] = None) -> bool:
+def validate_file_type(filename: str, content: bytes, mime_type: str | None = None) -> bool:
     """
     Validate file type using multiple methods.
 
@@ -57,36 +64,29 @@ def validate_file_type(filename: str, content: bytes, mime_type: Optional[str] =
     if not file_ext:
         raise FileValidationError("File has no extension")
 
-    # Method 1: Extension validation
-    allowed_extensions = {ext for exts in ALLOWED_MIME_TYPES.values() for ext in exts}
-    if file_ext not in allowed_extensions:
-        raise FileValidationError(f"File extension '{file_ext}' is not allowed. Allowed: {allowed_extensions}")
+    # Method 1: extension allow-list
+    if file_ext not in ALLOWED_EXTENSIONS:
+        allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
+        raise FileValidationError(f"File extension '{file_ext}' is not allowed. Allowed: {allowed}")
 
-    # Method 2: MIME type validation (if provided by upload)
+    # Method 2: MIME type declared by the client
     if mime_type:
-        if mime_type not in ALLOWED_MIME_TYPES:
+        base_mime = mime_type.split(";")[0].strip().lower()
+        if base_mime not in ALLOWED_MIME_TYPES:
             raise FileValidationError(f"MIME type '{mime_type}' is not allowed")
 
-        # Check if extension matches the MIME type
-        allowed_exts_for_mime = ALLOWED_MIME_TYPES.get(mime_type, [])
-        if file_ext not in allowed_exts_for_mime:
-            raise FileValidationError(f"Extension '{file_ext}' does not match MIME type '{mime_type}'")
-
-    # Method 3: Magic bytes validation (file signature)
-    for signature, detected_mime in MIME_SIGNATURES.items():
+    # Method 3: magic bytes, to catch binary files renamed to a text extension
+    for signature, description in BINARY_SIGNATURES.items():
         if content.startswith(signature):
-            # If we have a declared mime type, verify it matches
-            if mime_type and mime_type != detected_mime:
-                raise FileValidationError(f"File content does not match declared MIME type. Expected {mime_type}, detected {detected_mime}")
-            return True
+            raise FileValidationError(f"File content looks like a {description}, not a text log")
 
-    # For text files, just check they're not binary
-    if file_ext in [".txt", ".log", ".csv", ".json"]:
-        try:
-            content.decode("utf-8", errors="strict")
-            return True
-        except UnicodeDecodeError:
-            raise FileValidationError(f"File '{filename}' is not a valid text file")
+    # Method 4: the content must be valid UTF-8 text without NUL bytes
+    try:
+        text = content.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise FileValidationError(f"File '{filename}' is not a valid UTF-8 text file") from exc
+    if "\x00" in text:
+        raise FileValidationError(f"File '{filename}' contains binary data")
 
     return True
 
