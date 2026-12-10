@@ -1,0 +1,6 @@
+Dec  9 08:01:12 web01 sshd[3101]: Accepted publickey for deploy from 198.51.100.5 port 51122 ssh2: ED25519 SHA256:q4Hx2c
+Dec  9 08:01:12 web01 sshd[3101]: pam_unix(sshd:session): session opened for user deploy(uid=1001)
+Dec  9 08:20:40 web01 sudo:   deploy : TTY=pts/0 ; PWD=/srv/app ; USER=root ; COMMAND=/usr/bin/systemctl restart app
+Dec  9 08:25:02 web01 sshd[3101]: pam_unix(sshd:session): session closed for user deploy
+Dec  9 12:10:44 web01 sshd[4410]: Failed password for deploy from 198.51.100.5 port 53310 ssh2
+Dec  9 12:10:51 web01 sshd[4410]: Accepted password for deploy from 198.51.100.5 port 53310 ssh2

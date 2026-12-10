@@ -20,7 +20,7 @@ Sign in, upload a log, get a structured report (vulnerability, severity, explana
 | Auth | JWT (PyJWT), OAuth2 password flow, Argon2id password hashing (pwdlib) |
 | AI | Ollama (`llama3`), JSON-mode prompting with validation of the model output |
 | Frontend | React 19, Vite, Tailwind CSS v4, lucide-react |
-| Quality | pytest (47 tests), Ruff, oxlint, GitHub Actions CI |
+| Quality | pytest (52 tests), Ruff, oxlint, GitHub Actions CI |
 | Deployment | Docker, Docker Compose |
 
 ## Features
@@ -113,6 +113,19 @@ npm run lint
 
 The tests mock the AI model, so they run without Ollama.
 
+## Model evaluation
+
+[`samples/`](samples) holds six small logs with a known answer: SQL injection, XSS, SSH brute force (ending in a successful login), path traversal, and two clean logs. `samples/expected.json` says what the model should report for each one.
+
+With Ollama running and the model pulled:
+
+```bash
+cd backend
+python evaluate.py --runs 3 --output ../docs/evaluation.md
+```
+
+An attack passes when the model names it and rates it at least the expected severity; a clean log passes when it is rated `NONE` or `LOW`. The script prints a Markdown table with the result and time of every run, and exits with an error if any check fails.
+
 ## Project structure
 
 ```
@@ -126,12 +139,14 @@ backend/
   app/schemas.py          Pydantic response models
   app/security.py         upload validation
   app/services/ai_service.py  prompt, Ollama call and output validation
+  evaluate.py             scores the model against samples/
   tests/                  pytest suite
 frontend/
   src/api.js              API client (token handling, session expiry)
   src/AuthGate.jsx        shows the sign-in screen or the app
   src/AuthScreen.jsx      sign-in and registration
   src/App.jsx             dashboard, upload, report and history views
+samples/                  example logs with expected answers
 docker-compose.yml        Ollama + backend + frontend
 ```
 
