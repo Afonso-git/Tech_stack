@@ -41,7 +41,7 @@ docker compose up --build
 - Frontend: http://localhost:5173
 - API docs (Swagger): http://localhost:8000/docs
 
-The first start downloads the `llama3` model (~4.7 GB) into a Docker volume. Create an account on the sign-in screen.
+The first start downloads the `llama3` model (~4.7 GB) into a Docker volume; the `ollama-pull` service waits until Ollama is ready, then pulls it. If a scan says the model is not downloaded, run `docker compose exec ollama ollama pull llama3`. Ollama needs about 8 GB of RAM available to Docker. Create an account on the sign-in screen.
 
 Set `SECRET_KEY` (for example `export SECRET_KEY=$(openssl rand -hex 32)`) to keep sessions across restarts; without it a random key is generated at each start.
 

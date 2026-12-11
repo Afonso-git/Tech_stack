@@ -88,6 +88,14 @@ def analyze_log_with_ai(log_content: str, client: Any | None = None) -> Analysis
     try:
         response = client.generate(model=settings.ollama_model, prompt=build_prompt(log_content), format="json")
     except Exception as exc:
+        if getattr(exc, "status_code", None) == 404:
+            # Ollama is up but the model has not been downloaded yet.
+            logger.warning("Model %r not found in Ollama at %s", settings.ollama_model, settings.ollama_host)
+            raise AIServiceError(
+                f"The AI model '{settings.ollama_model}' is not downloaded yet. "
+                f"Run: ollama pull {settings.ollama_model} "
+                f"(with Docker: docker compose exec ollama ollama pull {settings.ollama_model})."
+            ) from exc
         logger.exception("Could not reach Ollama at %s", settings.ollama_host)
         raise AIServiceError(
             f"Could not reach the AI model at {settings.ollama_host}. "
