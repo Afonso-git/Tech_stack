@@ -68,3 +68,12 @@ def test_long_logs_are_truncated_in_prompt():
     prompt = build_prompt("A" * (MAX_LOG_CHARS + 500))
     assert "truncated" in prompt
     assert "A" * (MAX_LOG_CHARS + 1) not in prompt
+
+
+def test_missing_model_gives_pull_instructions():
+    class ModelNotFound(Exception):
+        status_code = 404
+
+    with pytest.raises(AIServiceError, match="not downloaded yet") as info:
+        analyze_log_with_ai("log", client=FakeClient(error=ModelNotFound("model 'llama3' not found")))
+    assert "ollama pull" in str(info.value)
