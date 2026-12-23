@@ -22,6 +22,7 @@ __pycache__/
 .Python
 backend/.pytest_cache/
 backend/.mypy_cache/
+.coverage
 
 # Ignore user-uploaded files during local testing
 backend/uploads/

@@ -5,6 +5,7 @@ Usage (from backend/, with Ollama running and the model pulled):
     python evaluate.py                      # uses OLLAMA_MODEL / OLLAMA_HOST from the environment or .env
     python evaluate.py --runs 3             # repeat each sample to see how stable the answers are
     python evaluate.py --output results.md  # also save the Markdown table
+    python evaluate.py --record ../frontend/src/demo/recordings.json   # save the answers for the online demo
 
 Prints a Markdown table to paste in the README, and exits with 1 if any check fails.
 """
@@ -14,6 +15,7 @@ import json
 import sys
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from app.config import settings
@@ -32,6 +34,7 @@ class Result:
     severity: str
     passed: bool
     seconds: float
+    analysis: Analysis | None = None  # None when the model gave no usable answer
 
 
 def grade(expectation: dict, analysis: Analysis) -> bool:
@@ -52,9 +55,11 @@ def evaluate(samples_dir: Path = SAMPLES_DIR, runs: int = 1, analyze=analyze_log
         log_text = (samples_dir / filename).read_text()
         for _ in range(runs):
             start = time.perf_counter()
+            answered = True
             try:
                 analysis = analyze(log_text)
             except AIServiceError as exc:
+                answered = False
                 analysis = Analysis(detected_vulnerability=f"Error: {exc}", severity="UNKNOWN")
             results.append(
                 Result(
@@ -64,6 +69,7 @@ def evaluate(samples_dir: Path = SAMPLES_DIR, runs: int = 1, analyze=analyze_log
                     severity=analysis.severity,
                     passed=grade(expectation, analysis),
                     seconds=time.perf_counter() - start,
+                    analysis=analysis if answered else None,
                 )
             )
     return results
@@ -84,11 +90,36 @@ def to_markdown(results: list[Result], model: str) -> str:
     return "\n".join(lines)
 
 
+def to_recordings(results: list[Result], model: str, samples_dir: Path = SAMPLES_DIR) -> dict:
+    """Answers for the online demo: the first run of each sample, unedited, right or wrong."""
+    first_runs: dict[str, Result] = {}
+    for result in results:
+        first_runs.setdefault(result.sample, result)
+
+    unanswered = [r.sample for r in first_runs.values() if r.analysis is None]
+    if unanswered:
+        raise ValueError(f"No answer to record for: {', '.join(unanswered)}")
+
+    return {
+        "model": model,
+        "recorded_at": date.today().isoformat(),
+        "samples": [
+            {
+                "filename": r.sample,
+                "log_content": (samples_dir / r.sample).read_text(),
+                "analysis": r.analysis.model_dump(),
+            }
+            for r in first_runs.values()
+        ],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runs", type=int, default=1, help="times to analyse each sample")
     parser.add_argument("--samples", type=Path, default=SAMPLES_DIR, help="folder with the logs and expected.json")
     parser.add_argument("--output", type=Path, help="also write the Markdown table to this file")
+    parser.add_argument("--record", type=Path, help="save the answers as JSON for the online demo")
     args = parser.parse_args()
 
     results = evaluate(args.samples, args.runs)
@@ -96,6 +127,9 @@ def main() -> int:
     print(report)
     if args.output:
         args.output.write_text(report + "\n")
+    if args.record:
+        recordings = to_recordings(results, settings.ollama_model, args.samples)
+        args.record.write_text(json.dumps(recordings, indent=2, ensure_ascii=False) + "\n")
     return 0 if all(r.passed for r in results) else 1
 
 

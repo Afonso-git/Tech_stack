@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 # llama3 has an 8k token context window: only send the part of the log that fits.
 MAX_LOG_CHARS = 12_000
+# Ollama uses 4k by default and silently drops what does not fit, so ask for the full window.
+CONTEXT_TOKENS = 8192
 
 VALID_SEVERITIES = {"NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
 
@@ -86,7 +88,12 @@ def analyze_log_with_ai(log_content: str, client: Any | None = None) -> Analysis
         client = ollama.Client(host=settings.ollama_host, timeout=settings.ollama_timeout_seconds)
 
     try:
-        response = client.generate(model=settings.ollama_model, prompt=build_prompt(log_content), format="json")
+        response = client.generate(
+            model=settings.ollama_model,
+            prompt=build_prompt(log_content),
+            format="json",
+            options={"num_ctx": CONTEXT_TOKENS},
+        )
     except Exception as exc:
         if getattr(exc, "status_code", None) == 404:
             # Ollama is up but the model has not been downloaded yet.

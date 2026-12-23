@@ -47,6 +47,7 @@ def test_accepts_dict_response_and_requests_json_format():
 
     assert analysis.severity == "NONE"
     assert client.calls[0]["format"] == "json"
+    assert client.calls[0]["options"]["num_ctx"] == 8192  # the default would cut long logs
 
 
 def test_unknown_severity_is_normalized():
