@@ -8,6 +8,8 @@ A full-stack web app that scans server logs for attacks (SQL injection, XSS, bru
 
 Sign in, upload a log, get a structured report (vulnerability, severity, explanation, remediation steps) and keep every report in a private history.
 
+![Demo: pick a log, run the scan, read the report](docs/demo.gif)
+
 ![Analysis screen](docs/screenshot-analysis.png)
 
 ![Sign-in screen](docs/screenshot-login.png)
@@ -138,6 +140,19 @@ python evaluate.py --runs 3 --output ../docs/evaluation.md
 ```
 
 An attack passes when the model names it and rates it at least the expected severity; a clean log passes when it is rated `NONE` or `LOW`. The script prints a Markdown table with the result and time of every run, and exits with an error if any check fails.
+
+Results with `llama3` (8B) on 23 December 2026, three runs per log ([every run](docs/evaluation.md)):
+
+| Log | Attack named correctly | Passed, severity included |
+| --- | --- | --- |
+| SQL injection | 3/3 | 3/3 |
+| XSS | 3/3 | 3/3 |
+| SSH brute force | 3/3 | 0/3 |
+| Path traversal | 3/3 | 2/3 |
+| Clean logs (two) | no false alarms in 6 runs | 6/6 |
+| **Total** | | **14/18** |
+
+The model always recognised the attack but underrates it: all three brute force runs came back as `MEDIUM`, although that log ends with a successful root login. Read the severity as a hint, not a verdict. Six short logs are also a small test, not a benchmark.
 
 ## Online demo
 
