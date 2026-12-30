@@ -18,6 +18,12 @@ function formatError(detail, status) {
 }
 
 export async function apiRequest(path, options = {}) {
+  // Online demo: answered in the browser with recorded reports, without a backend.
+  if (import.meta.env.VITE_DEMO === 'true') {
+    const { demoRequest } = await import('./demo/demoApi')
+    return demoRequest(path, options)
+  }
+
   const token = getToken()
   const headers = { ...(options.headers || {}) }
   if (token) headers.Authorization = `Bearer ${token}`

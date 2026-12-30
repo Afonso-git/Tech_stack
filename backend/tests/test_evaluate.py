@@ -1,6 +1,8 @@
+import pytest
+
 from app.schemas import Analysis
 from app.services.ai_service import AIServiceError
-from evaluate import SAMPLES_DIR, evaluate, grade, to_markdown
+from evaluate import SAMPLES_DIR, evaluate, grade, to_markdown, to_recordings
 
 SQLI = {"attack": "sql injection", "keywords": ["sql"], "min_severity": "HIGH"}
 CLEAN = {"attack": None, "keywords": [], "min_severity": None}
@@ -51,3 +53,24 @@ def test_model_errors_count_as_failures():
 
     results = evaluate(analyze=broken)
     assert not any(r.passed for r in results)
+
+
+def test_recordings_keep_the_first_unedited_answer():
+    first_answer = Analysis(detected_vulnerability="Wrong name", severity="LOW", description="as the model said it")
+    answers = iter([first_answer, Analysis()] * 6)
+    results = evaluate(runs=2, analyze=lambda log: next(answers))
+    recordings = to_recordings(results, "llama3")
+
+    assert recordings["model"] == "llama3"
+    assert len(recordings["samples"]) == 6
+    first = recordings["samples"][0]
+    assert first["analysis"] == first_answer.model_dump()
+    assert first["log_content"] == (SAMPLES_DIR / first["filename"]).read_text()
+
+
+def test_recordings_refuse_missing_answers():
+    def unavailable(log):
+        raise AIServiceError("Ollama is down")
+
+    with pytest.raises(ValueError, match="No answer to record"):
+        to_recordings(evaluate(analyze=unavailable), "llama3")

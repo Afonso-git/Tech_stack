@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     # Local LLM served by Ollama
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "llama3"
-    ollama_timeout_seconds: float = 120.0
+    ollama_timeout_seconds: float = 300.0  # a full 12,000-character log takes over 100 s on a slow CPU
 
     # Authentication (JWT). When SECRET_KEY is not set, a random key is generated at startup:
     # safe, but every restart logs everyone out. Set it (32+ random characters) to keep sessions.
